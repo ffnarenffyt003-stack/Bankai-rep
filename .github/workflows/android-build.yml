@@ -1,181 +1,95 @@
 
-name: HUNTER AI APK Build
+name: Build HUNTER AI APK
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'app/**'
-      - 'gradle/**'
-      - '*.gradle'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/android-build.yml'
-
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: hunter-ai-apk-build
-  cancel-in-progress: false
+  group: hunter-ai-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Build and Verify Debug APK
+    name: Test and build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
-
-      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Setup Java 17
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      # 3. Setup Android SDK
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      # 4. Install Android SDK packages
-      - name: Install Android SDK 36
-        shell: bash
+      - name: Install Android SDK 36 packages
         run: |
-          set -euo pipefail
-
-          sdkmanager --licenses
-
-          sdkmanager \
+          sdkmanager --install \
+            "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-          echo "Android SDK installation successful."
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
 
-      # 5. Setup Gradle
-      - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.3.1'
-
-      # 6. Validate Android project
-      - name: Validate Android project
+      - name: Validate Gradle wrapper and project
         shell: bash
         run: |
           set -euo pipefail
+          test -f ./gradlew
+          test -f ./settings.gradle.kts
+          test -f ./app/build.gradle.kts
+          chmod +x ./gradlew
+          java -version
+          ./gradlew --version
 
-          echo "Checking project files..."
+      - name: Run debug unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
-          if [ ! -f settings.gradle.kts ] && \
-             [ ! -f settings.gradle ]; then
-            echo "::error::Gradle settings file missing."
-            exit 1
-          fi
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-          if [ ! -f app/build.gradle.kts ] && \
-             [ ! -f app/build.gradle ]; then
-            echo "::error::App Gradle file missing."
-            exit 1
-          fi
-
-          echo "Project validation successful."
-          gradle --version
-
-      # 7. Build APK
-      - name: Clean and assemble debug APK
+      - name: Verify APK file, package and signature
         shell: bash
         run: |
           set -euo pipefail
-
-          gradle \
-            --no-daemon \
-            --stacktrace \
-            clean :app:assembleDebug
-
-      # 8. Verify APK
-      - name: Verify APK existence
-        shell: bash
-        run: |
-          set -euo pipefail
-
           APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -t "$APK"
 
-          if [ ! -s "$APK" ]; then
-            echo "::error::APK was not generated."
-            find app/build/outputs -type f || true
-            exit 1
-          fi
-
-          echo "APK generated successfully."
-          ls -lh "$APK"
-
-      # 9. Verify APK signature
-      - name: Verify APK signature
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
-            -type f -name apksigner | sort | tail -n 1)
-
-          AAPT=$(find "$ANDROID_HOME/build-tools" \
-            -type f -name aapt | sort | tail -n 1)
-
-          test -n "$APKSIGNER"
-          test -n "$AAPT"
-
+          APKSIGNER="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
+          AAPT="${ANDROID_HOME}/build-tools/36.0.0/aapt"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
           "$APKSIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.aistudio.hunterai.kzxvrm'"
 
-          echo "APK package details:"
-          "$AAPT" dump badging "$APK" | head -20
+          echo "Verified APK size: $(stat -c%s "$APK") bytes"
 
-          echo "Signature verification successful."
-
-      # 10. Upload APK BEFORE tests
-      # This ensures the APK is available even if tests fail.
-      - name: Upload HUNTER AI Debug APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: HUNTER-AI-V2-Debug-APK
+          name: HUNTER-AI-debug-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
-      # 11. Run unit tests
-      - name: Run debug unit tests
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          gradle \
-            --no-daemon \
-            --stacktrace \
-            :app:testDebugUnitTest
-
-      # 12. Upload test reports even after failure
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: HUNTER-AI-V2-Test-Reports
+          name: HUNTER-AI-unit-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: warn
-          retention-days: 14
-
-      # 13. Final result
-      - name: Build summary
-        if: always()
-        shell: bash
-        run: |
-          echo "HUNTER AI V2 BUILD SUMMARY"
-          echo "APK compilation and signature verification are checked separately."
-          echo "Unit test result is reported by the test step."
+          if-no-files-found: ignore
+          retention-days: 7
