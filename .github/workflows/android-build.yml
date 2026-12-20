@@ -1,0 +1,150 @@
+
+name: HUNTER AI APK Build
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-build.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hunter-ai-apk-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and Verify Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      # 1. Checkout imported source
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Set up Java
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 3. Set up Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      # 4. Install required Android SDK
+      - name: Install Android SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sdkmanager --licenses
+
+          sdkmanager \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+          echo "Android SDK installation completed."
+
+      # 5. Install Gradle directly
+      # This bypasses the missing gradle-wrapper.jar.
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+
+      # 6. Check project configuration
+      - name: Validate Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f settings.gradle.kts || test -f settings.gradle
+          test -f app/build.gradle.kts || test -f app/build.gradle
+          test -f gradle/libs.versions.toml
+
+          echo "Android project files found."
+          gradle --version
+
+      # 7. Build debug APK
+      - name: Clean and assemble debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle \
+            --no-daemon \
+            --stacktrace \
+            clean :app:assembleDebug
+
+      # 8. Verify APK file
+      - name: Verify APK existence
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -s "$APK" ]; then
+            echo "::error::Debug APK not found."
+            find app/build/outputs -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "APK successfully generated."
+          ls -lh "$APK"
+
+      # 9. Verify APK signature and package
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -type f -name apksigner | sort | tail -n 1)
+
+          AAPT=$(find "$ANDROID_HOME/build-tools" \
+            -type f -name aapt | sort | tail -n 1)
+
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+
+          "$APKSIGNER" verify --verbose "$APK"
+
+          echo "APK package information:"
+          "$AAPT" dump badging "$APK" | head -20
+
+          echo "APK signature verification passed."
+
+      # 10. Run unit tests
+      - name: Run debug unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle \
+            --no-daemon \
+            --stacktrace \
+            :app:testDebugUnitTest
+
+      # 11. Upload APK
+      - name: Upload HUNTER AI Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HUNTER-AI-V2-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
