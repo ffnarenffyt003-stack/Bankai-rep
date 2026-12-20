@@ -8,6 +8,7 @@ on:
     paths:
       - 'app/**'
       - 'gradle/**'
+      - '*.gradle'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'
@@ -28,22 +29,23 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      # 1. Checkout imported source
+
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Set up Java
+      # 2. Setup Java 17
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Set up Android SDK
+      # 3. Setup Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      # 4. Install required Android SDK
+      # 4. Install Android SDK packages
       - name: Install Android SDK 36
         shell: bash
         run: |
@@ -55,29 +57,38 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-          echo "Android SDK installation completed."
+          echo "Android SDK installation successful."
 
-      # 5. Install Gradle directly
-      # This bypasses the missing gradle-wrapper.jar.
+      # 5. Setup Gradle
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
 
-      # 6. Check project configuration
+      # 6. Validate Android project
       - name: Validate Android project
         shell: bash
         run: |
           set -euo pipefail
 
-          test -f settings.gradle.kts || test -f settings.gradle
-          test -f app/build.gradle.kts || test -f app/build.gradle
-          test -f gradle/libs.versions.toml
+          echo "Checking project files..."
 
-          echo "Android project files found."
+          if [ ! -f settings.gradle.kts ] && \
+             [ ! -f settings.gradle ]; then
+            echo "::error::Gradle settings file missing."
+            exit 1
+          fi
+
+          if [ ! -f app/build.gradle.kts ] && \
+             [ ! -f app/build.gradle ]; then
+            echo "::error::App Gradle file missing."
+            exit 1
+          fi
+
+          echo "Project validation successful."
           gradle --version
 
-      # 7. Build debug APK
+      # 7. Build APK
       - name: Clean and assemble debug APK
         shell: bash
         run: |
@@ -88,7 +99,7 @@ jobs:
             --stacktrace \
             clean :app:assembleDebug
 
-      # 8. Verify APK file
+      # 8. Verify APK
       - name: Verify APK existence
         shell: bash
         run: |
@@ -97,15 +108,15 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -s "$APK" ]; then
-            echo "::error::Debug APK not found."
-            find app/build/outputs -type f 2>/dev/null || true
+            echo "::error::APK was not generated."
+            find app/build/outputs -type f || true
             exit 1
           fi
 
-          echo "APK successfully generated."
+          echo "APK generated successfully."
           ls -lh "$APK"
 
-      # 9. Verify APK signature and package
+      # 9. Verify APK signature
       - name: Verify APK signature
         shell: bash
         run: |
@@ -124,12 +135,22 @@ jobs:
 
           "$APKSIGNER" verify --verbose "$APK"
 
-          echo "APK package information:"
+          echo "APK package details:"
           "$AAPT" dump badging "$APK" | head -20
 
-          echo "APK signature verification passed."
+          echo "Signature verification successful."
 
-      # 10. Run unit tests
+      # 10. Upload APK BEFORE tests
+      # This ensures the APK is available even if tests fail.
+      - name: Upload HUNTER AI Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HUNTER-AI-V2-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 11. Run unit tests
       - name: Run debug unit tests
         shell: bash
         run: |
@@ -140,11 +161,21 @@ jobs:
             --stacktrace \
             :app:testDebugUnitTest
 
-      # 11. Upload APK
-      - name: Upload HUNTER AI Debug APK
+      # 12. Upload test reports even after failure
+      - name: Upload unit test reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: HUNTER-AI-V2-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: HUNTER-AI-V2-Test-Reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
           retention-days: 14
+
+      # 13. Final result
+      - name: Build summary
+        if: always()
+        shell: bash
+        run: |
+          echo "HUNTER AI V2 BUILD SUMMARY"
+          echo "APK compilation and signature verification are checked separately."
+          echo "Unit test result is reported by the test step."
