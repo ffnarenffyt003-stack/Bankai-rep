@@ -1,0 +1,6 @@
+{
+  "name": "Hunter AI",
+  "description": "The Ultimate Personal Evolution System: AI-assisted fitness, nutrition, quests, progression, and wellness tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

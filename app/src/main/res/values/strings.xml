@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Hunter AI</string>
+    <string name="app_subtitle">The Ultimate Personal Evolution System</string>
+    <string name="tagline">EVOLVE BEYOND LIMITS</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_workout">Workout</string>
+    <string name="nav_nutrition">Nutrition</string>
+    <string name="nav_evolution">Evolution</string>
+    <string name="nav_ai">AI</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="ai_disclaimer">HUNTER AI is an educational fitness companion and does not provide medical diagnoses, prescriptions, or restrictive diet plans.</string>
+    <string name="teen_nutrition_notice">Growth-First Mode: Nutrition tracking focuses on balanced meals, hydration, and energy for healthy development—never calorie deficits or weight targets.</string>
+    <string name="food_estimate_notice">Estimated values are approximate and may vary by preparation and portion size.</string>
+    <string name="health_connect_notice">Manual tracking is active. Optional Health Connect sync requires explicit user consent on supported Android devices.</string>
+    <string name="camera_permission_rationale">Camera access is requested only when you choose to photograph a meal for review.</string>
+    <string name="mic_permission_rationale">Microphone access is requested only when you tap voice input to speak to HUNTER AI.</string>
+    <string name="notification_permission_rationale">Notification permission is optional and used only for reminders you enable.</string>
+    <string name="notification_channel_name">Hunter AI Reminders</string>
+    <string name="notification_channel_desc">Optional workout, hydration, sleep, and daily habit reminders.</string>
+    <string name="export_data">Export Personal Data</string>
+    <string name="delete_all_data">Delete Account Data</string>
+    <string name="clear_ai_history">Clear AI Conversation</string>
+    <string name="skip_animation">Skip</string>
+    <string name="retry">Retry</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="confirm">Confirm</string>
+    <string name="done">Done</string>
+    <string name="close">Close</string>
+</resources>
