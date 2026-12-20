@@ -2,6 +2,13 @@
 name: Import HUNTER AI V2 Source
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'HUNTER-AI-Version-2-Source.zip'
+      - '.github/workflows/import-v2.yml'
+
   workflow_dispatch:
 
 permissions:
@@ -13,71 +20,51 @@ concurrency:
 
 jobs:
   import:
-    name: Extract and Import Android Project
+    name: Import Android Project
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
-      # STEP 1: Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: main
           fetch-depth: 0
 
-      # STEP 2: Check ZIP filename and integrity
-      - name: Diagnose and Validate Source ZIP
+      - name: Check source ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE="HUNTER-AI-Version-2-Source.zip"
+          ZIP="HUNTER-AI-Version-2-Source.zip"
 
-          echo "================================"
-          echo "HUNTER AI V2 IMPORT DIAGNOSTICS"
-          echo "================================"
-
-          echo "Current branch:"
-          git branch --show-current
-
-          echo "Repository files:"
+          echo "Repository contents:"
           find . -maxdepth 3 -type f | sort | head -200
 
-          echo "Checking source ZIP..."
-
-          if [ ! -s "$ZIP_FILE" ]; then
-            echo "::error::Source ZIP missing or empty: $ZIP_FILE"
+          if [ ! -s "$ZIP" ]; then
+            echo "::error::Source ZIP not found: $ZIP"
             exit 1
           fi
 
-          echo "ZIP found: $ZIP_FILE"
-
           echo "Checking ZIP integrity..."
-          unzip -tq "$ZIP_FILE"
+          unzip -tq "$ZIP"
 
-          echo "ZIP archive listing:"
-          unzip -l "$ZIP_FILE"
+          echo "ZIP validation successful."
 
-      # STEP 3: Extract ZIP safely
-      - name: Extract Android Project ZIP
+      - name: Extract and locate Android project
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE="HUNTER-AI-Version-2-Source.zip"
-          STAGING="/tmp/hunter-v2-import"
-
-          rm -rf "$STAGING"
+          STAGING="/tmp/hunter-v2"
           mkdir -p "$STAGING"
 
-          echo "Extracting Android project..."
-          unzip -q "$ZIP_FILE" -d "$STAGING"
+          unzip -q HUNTER-AI-Version-2-Source.zip -d "$STAGING"
 
-          echo "Extracted directory structure:"
+          echo "Extracted files:"
           find "$STAGING" -maxdepth 4 -type f | sort | head -300
 
-          # Discover valid Android Gradle project roots.
-          mapfile -t PROJECT_ROOTS < <(
+          mapfile -t ROOTS < <(
             find "$STAGING" -type f -name gradlew -print0 |
             while IFS= read -r -d '' wrapper; do
               root="$(dirname "$wrapper")"
@@ -94,89 +81,56 @@ jobs:
             done
           )
 
-          echo "Valid Gradle project roots found: ${#PROJECT_ROOTS[@]}"
-
-          if [ "${#PROJECT_ROOTS[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one valid Android project root."
-            echo "Discovered Gradle wrappers:"
-            find "$STAGING" -name gradlew -print
-            echo "Discovered settings files:"
-            find "$STAGING" \
-              \( -name settings.gradle -o \
-                 -name settings.gradle.kts \) -print
+          if [ "${#ROOTS[@]}" -ne 1 ]; then
+            echo "::error::Expected one Android Gradle project."
+            echo "Found: ${#ROOTS[@]}"
             exit 1
           fi
 
-          PROJECT_ROOT="${PROJECT_ROOTS[0]}"
+          PROJECT="${ROOTS[0]}"
 
-          echo "Detected Android project:"
-          echo "$PROJECT_ROOT"
+          echo "Android project root: $PROJECT"
 
-          # Validate essential project files.
-          test -f "$PROJECT_ROOT/gradlew"
-          test -d "$PROJECT_ROOT/app"
-          test -d "$PROJECT_ROOT/gradle"
+          test -f "$PROJECT/gradlew"
+          test -f "$PROJECT/gradle/wrapper/gradle-wrapper.properties"
+          test -d "$PROJECT/app"
 
-          if [ ! -f "$PROJECT_ROOT/gradle/wrapper/gradle-wrapper.properties" ]; then
-            echo "::error::Gradle wrapper properties missing."
-            exit 1
-          fi
-
-          echo "Project validation passed."
-
-          # Copy source while preserving repository workflows.
-          echo "Importing Android source..."
+          echo "Copying Android source..."
 
           rsync -a \
             --exclude='.git/' \
             --exclude='.github/workflows/' \
-            "$PROJECT_ROOT/" "$GITHUB_WORKSPACE/"
+            "$PROJECT/" "$GITHUB_WORKSPACE/"
 
-          echo "Checking imported project..."
+          echo "Validating imported source..."
 
-          test -f "$GITHUB_WORKSPACE/gradlew"
-          test -d "$GITHUB_WORKSPACE/app"
+          test -f gradlew
+          test -d app
 
-          if [ -f "$GITHUB_WORKSPACE/settings.gradle.kts" ]; then
-            echo "Kotlin Gradle settings detected."
-          elif [ -f "$GITHUB_WORKSPACE/settings.gradle" ]; then
-            echo "Groovy Gradle settings detected."
-          else
-            echo "::error::Gradle settings missing after import."
+          if [ ! -f settings.gradle.kts ] && \
+             [ ! -f settings.gradle ]; then
+            echo "::error::Gradle settings file missing."
             exit 1
           fi
 
-          echo "================================"
-          echo "ANDROID PROJECT IMPORT VALIDATED"
-          echo "================================"
+          echo "Android project import validated."
 
-      # STEP 4: Report Gradle wrapper status
-      - name: Inspect Gradle Wrapper
+      - name: Check Gradle wrapper
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Checking Gradle wrapper files..."
-
+          echo "Gradle wrapper contents:"
           ls -la gradle/wrapper/
 
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             echo "Gradle wrapper JAR exists."
           else
             echo "::warning::Gradle wrapper JAR is missing."
-            echo "This will need a separate repair before building."
+            echo "A separate wrapper repair is required."
           fi
 
-          if [ -f gradlew ]; then
-            echo "Gradle launcher exists."
-          fi
-
-          if [ -f gradle/wrapper/gradle-wrapper.properties ]; then
-            echo "Gradle wrapper properties exist."
-          fi
-
-      # STEP 5: Commit imported source
-      - name: Commit HUNTER AI V2 Source
+      - name: Commit imported source
         shell: bash
         run: |
           set -euo pipefail
@@ -188,13 +142,10 @@ jobs:
           git add -A
 
           if git diff --cached --quiet; then
-            echo "No new source changes to commit."
+            echo "No source changes to commit."
           else
-            git commit -m "Import HUNTER AI Version 2 Android source"
-
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git commit -m "Import HUNTER AI V2 Android source"
+            git push origin HEAD:main
           fi
 
-          echo "================================"
-          echo "HUNTER AI V2 IMPORT COMPLETED"
-          echo "================================"
+          echo "HUNTER AI V2 import completed."
